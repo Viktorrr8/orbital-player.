@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Orbital Player - Continuous Queue</title>
+    <style>
+        body { margin: 0; background: #050505; font-family: 'Segoe UI', sans-serif; overflow: hidden; color: white; }
+        
+        /* --- VISUALIZER CONTAINER --- */
+        #container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            background: radial-gradient(circle at center, #1a1a1a, #000);
+        }
+        canvas { display: block; }
+
+        /* --- UI: CENTER UPLOAD (Initial Screen) --- */
+        #center-ui {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 10;
+            transition: opacity 0.5s;
+        }
+        
+        #upload-btn {
+            cursor: pointer;
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid #00ffcc;
+            padding: 15px 40px;
+            border-radius: 50px;
+            font-size: 14px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.2);
+            transition: 0.3s;
+        }
+        #upload-btn:hover { background: #00ffcc; color: black; box-shadow: 0 0 30px #00ffcc; }
+        
+        /* Hidden Input */
+        #file-input { display: none; }
+
+        /* --- UI: PLAYER CONTROLS (Bottom) --- */
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            background: rgba(20, 20, 20, 0.8);
+            padding: 15px 30px;
+            border-radius: 40px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 20;
+            opacity: 0; /* Hidden until music starts */
+            transition: opacity 1s;
+        }
+
+        .ctrl-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 24px;
+            cursor: pointer;
+            opacity: 0.7;
+            transition: 0.2s;
+        }
+        .ctrl-btn:hover { opacity: 1; transform: scale(1.1); text-shadow: 0 0 10px white; }
+        #play-btn { font-size: 32px; color: #00ffcc; }
+
+        #track-info {
+            text-align: center;
+            min-width: 200px;
+        }
+        #track-title { font-size: 14px; font-weight: bold; letter-spacing: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+        #track-time { font-size: 11px; opacity: 0.6; margin-top: 4px; }
+
+        /* --- UI: PLAYLIST SIDEBAR (Right) --- */
+        #playlist-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 260px;
+            max-height: 80vh;
+            background: rgba(10, 10, 10, 0.85);
+            border-left: 1px solid rgba(0, 255, 204, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            overflow-y: auto;
+            backdrop-filter: blur(5px);
+            z-index: 20;
+            opacity: 0;
+            transition: opacity 1s;
+        }
+        
+        /* The Header with the ADD button */
+        .playlist-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #333;
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+        }
+
+        h3 { margin: 0; font-size: 12px; letter-spacing: 2px; color: #00ffcc; text-transform: uppercase; }
+
+        /* The Small "+" Button */
+        #add-more-btn {
+            background: transparent;
+            border: 1px solid #00ffcc;
+            color: #00ffcc;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 16px;
+            line-height: 20px;
+            text-align: center;
+            transition: 0.3s;
+        }
+        #add-more-btn:hover { background: #00ffcc; color: black; }
+
+        .playlist-item {
+            font-size: 12px;
+            padding: 10px 5px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            cursor: pointer;
+            opacity: 0.6;
+            transition: 0.2s;
+            white-space: nowrap; 
+            overflow: hidden; 
+            text-overflow: ellipsis;
+        }
+        .playlist-item:hover { opacity: 1; background: rgba(255, 255, 255, 0.05); }
+        .playlist-item.active { color: #00ffcc; opacity: 1; font-weight: bold; border-left: 3px solid #00ffcc; padding-left: 8px; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+    </style>
+</head>
+<body>
+
+    <div id="container">
+        
+        <div id="center-ui">
+            <h1 style="font-weight: 100; letter-spacing: 5px; margin-bottom: 30px;">ORBITAL // QUEUE</h1>
+            <label id="upload-btn">
+                Select Songs
+                </label>
+            <p style="font-size: 11px; margin-top: 15px; opacity: 0.5;">Hold CTRL to select multiple files</p>
+        </div>
+
+        <input type="file" id="file-input" accept="audio/*" multiple>
+
+        <div id="controls">
+            <button class="ctrl-btn" onclick="prevTrack()">&#9664;</button>
+            <button class="ctrl-btn" id="play-btn" onclick="togglePlay()">&#9658;</button>
+            <button class="ctrl-btn" onclick="nextTrack()">&#9654;</button>
+            
+            <div id="track-info">
+                <div id="track-title">Waiting for music...</div>
+                <div id="track-time">0:00 / 0:00</div>
+            </div>
+        </div>
+
+        <div id="playlist-panel">
+            <div class="playlist-header">
+                <h3>Queue (<span id="queue-count">0</span>)</h3>
+                <button id="add-more-btn" title="Add more songs">+</button>
+            </div>
+            <div id="playlist-list"></div>
+        </div>
+
+        <canvas id="canvas"></canvas>
+    </div>
+    
+    <audio id="audio"></audio>
+
+    <script>
+        // --- VARIABLES ---
+        const fileInput = document.getElementById('file-input');
+        const uploadLabel = document.getElementById('upload-btn');
+        const addMoreBtn = document.getElementById('add-more-btn');
+        
+        const audio = document.getElementById('audio');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const playBtn = document.getElementById('play-btn');
+        const trackTitle = document.getElementById('track-title');
+        const trackTime = document.getElementById('track-time');
+        const playlistList = document.getElementById('playlist-list');
+        const queueCount = document.getElementById('queue-count');
+        
+        let context, analyser, source;
+        let particles = [];
+        let playlist = []; // Stores file objects
+        let currentTrackIndex = 0;
+        let isPlaying = false;
+        
+        const BARS = 180;
+        const RADIUS = 140;
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // --- 1. PLAYLIST LOGIC ---
+
+        // Connect both buttons to the single file input
+        uploadLabel.onclick = () => fileInput.click();
+        addMoreBtn.onclick = () => fileInput.click();
+
+        fileInput.addEventListener('change', function() {
+            const files = Array.from(this.files);
+            
+            // Limit check
+            if (playlist.length + files.length > 50) {
+                alert("Queue full! Max 50 songs allowed.");
+                return;
+            }
+
+            // Append new files to playlist
+            files.forEach(file => {
+                playlist.push(file);
+            });
+
+            updatePlaylistUI();
+
+            // Logic: If we weren't playing anything (playlist was empty), start now.
+            // If music is already playing, just update the list (don't interrupt).
+            if (playlist.length === files.length && !isPlaying) {
+                currentTrackIndex = 0;
+                loadTrack(currentTrackIndex);
+                
+                // Show UI elements
+                document.getElementById('controls').style.opacity = 1;
+                document.getElementById('playlist-panel').style.opacity = 1;
+                document.getElementById('center-ui').style.opacity = 0; 
+                document.getElementById('center-ui').style.pointerEvents = 'none';
+            }
+            
+            // Reset input so we can select the same file again if needed
+            this.value = ''; 
+        });
+
+        function updatePlaylistUI() {
+            playlistList.innerHTML = '';
+            queueCount.innerText = playlist.length;
+
+            playlist.forEach((track, index) => {
+                const div = document.createElement('div');
+                div.className = 'playlist-item';
+                if (index === currentTrackIndex) div.classList.add('active');
+                
+                const name = track.name.replace(/\.[^/.]+$/, ""); 
+                div.innerText = `${index + 1}. ${name}`;
+                
+                div.onclick = () => {
+                    currentTrackIndex = index;
+                    loadTrack(currentTrackIndex);
+                };
+                playlistList.appendChild(div);
+            });
+            
+            // Auto scroll to active track
+            const activeItem = document.querySelector('.playlist-item.active');
+            if(activeItem) activeItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function loadTrack(index) {
+            if (index < 0 || index >= playlist.length) return;
+
+            const file = playlist[index];
+            audio.src = URL.createObjectURL(file);
+            audio.load();
+            audio.play().catch(e => console.log("User interaction required"));
+            
+            trackTitle.innerText = file.name.replace(/\.[^/.]+$/, "");
+            playBtn.innerHTML = "&#10074;&#10074;"; // Pause Symbol
+            isPlaying = true;
+
+            updatePlaylistUI();
+
+            if (!context) initVisualizer();
+        }
+
+        // --- 2. CONTROLS ---
+
+        function togglePlay() {
+            if (!audio.src) return;
+            
+            if (audio.paused) {
+                audio.play();
+                playBtn.innerHTML = "&#10074;&#10074;";
+                isPlaying = true;
+            } else {
+                audio.pause();
+                playBtn.innerHTML = "&#9658;";
+                isPlaying = false;
+            }
+        }
+
+        function nextTrack() {
+            if (currentTrackIndex < playlist.length - 1) {
+                currentTrackIndex++;
+                loadTrack(currentTrackIndex);
+            }
+        }
+
+        function prevTrack() {
+            if (currentTrackIndex > 0) {
+                currentTrackIndex--;
+                loadTrack(currentTrackIndex);
+            } else {
+                audio.currentTime = 0;
+            }
+        }
+
+        audio.addEventListener('ended', () => {
+            if (currentTrackIndex < playlist.length - 1) {
+                nextTrack();
+            } else {
+                playBtn.innerHTML = "&#9658;";
+                isPlaying = false;
+            }
+        });
+
+        audio.addEventListener('timeupdate', () => {
+            const cur = formatTime(audio.currentTime);
+            const dur = formatTime(audio.duration || 0);
+            trackTime.innerText = `${cur} / ${dur}`;
+        });
+
+        function formatTime(s) {
+            const mins = Math.floor(s / 60);
+            const secs = Math.floor(s % 60);
+            return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+
+        // --- 3. VISUALIZER ENGINE ---
+        
+        class Particle {
+            constructor() { this.reset(); }
+            reset() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = Math.random() * 2;
+                this.speed = Math.random() * 0.5 + 0.1;
+                this.color = `rgba(255, 255, 255, ${Math.random() * 0.5})`;
+            }
+            update(bass) {
+                this.y -= this.speed + (bass * 0.05);
+                if (this.y < 0) this.reset();
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        for(let i=0; i<120; i++) particles.push(new Particle());
+
+        function initVisualizer() {
+            context = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = context.createAnalyser();
+            analyser.fftSize = 512;
+            source = context.createMediaElementSource(audio);
+            source.connect(analyser);
+            analyser.connect(context.destination);
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+
+            let bassTotal = 0;
+            for(let i=0; i<20; i++) bassTotal += dataArray[i];
+            const bassAvg = bassTotal / 20;
+            const thump = 1 + (bassAvg / 255) * 0.15;
+
+            ctx.fillStyle = 'rgba(0,0,0,1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            particles.forEach(p => { p.update(bassAvg); p.draw(); });
+
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(thump, thump);
+
+            // Center Logo
+            ctx.beginPath();
+            ctx.arc(0, 0, RADIUS - 10, 0, Math.PI * 2);
+            ctx.fillStyle = '#111';
+            ctx.fill();
+            ctx.strokeStyle = '#00ffcc';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Bars
+            for (let i = 0; i < BARS; i++) {
+                const freqIndex = Math.floor(i * (bufferLength / 2) / BARS);
+                const value = dataArray[freqIndex];
+                const barHeight = Math.max(value * 0.7, 5);
+                
+                const hue = i * 2;
+                ctx.fillStyle = `hsl(${hue}, 100%, 50%)`;
+
+                ctx.save();
+                ctx.rotate((Math.PI * 2 / BARS) * i);
+                ctx.beginPath();
+                ctx.roundRect(-2, RADIUS, 4, barHeight, 5);
+                ctx.fill();
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        window.onresize = () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+    </script>
+</body>
+</html>
